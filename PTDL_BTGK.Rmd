@@ -1,0 +1,351 @@
+---
+title: "Phân tích dữ liệu - Phân tích thành phần chính (PCA) và Phân cụm (Clustering) "
+author: "Vũ Thị Hồng Quyên - 11225493"
+date: "`r Sys.Date()`"
+output:
+  word_document: default
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+GVHD: Ts. Phạm Thị Mai Anh  
+Mã LHP:  TKKT1124(224)_03
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE)
+library(tidyverse)
+library(FactoMineR)
+library(factoextra)
+library(cluster)
+library(psych)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+```
+
+# 1. GIỚI THIỆU
+
+Bộ dữ liệu được sử dụng trong bài là dữ liệu về bệnh tim (Heart Disease - UCI), bao gồm các thông tin sức khỏe như tuổi, huyết áp, cholesterol và nhịp tim,...
+
+Bài làm  sử dụng 2 phương pháp phân tích dữ liệu: 
+
+**Phân tích thành phần chính (PCA)**: Nhằm thực hiện xem xét về các nhóm yếu tố có nguy cơ ảnh hưởng đến bệnh tim. 
+
+**Phân cụm (Clustering)**: Phân nhóm các bệnh nhân có cùng đặc điểm 
+
+Nguồn dữ liệu: Tham khảo từ github "https://gist.github.com/trantuyen082001/1fc2f5c0ad1507f40e721e6d18b34138#file-heart-csv" 
+
+# 2. ĐỌC VÀ XỬ LÝ DỮ LIỆU
+
+Dữ liệu được đọc trực tiếp từ github: 
+
+```{r warning=FALSE}
+# Đọc dữ liệu
+library(readr)
+url <- "https://gist.githubusercontent.com/trantuyen082001/1fc2f5c0ad1507f40e721e6d18b34138/raw/56c3ca73768ceb74cdf6aa20ee7314c47d6ae08e/heart.csv"
+heart <- read_csv(url)
+anyNA(heart)
+```
+Bộ dữ liệu không có giá trị khuyết thiếu gồm **303 quan sát** và **14 biến** được mô tả như sau:
+
+```{r echo=FALSE, warning=FALSE}
+library(knitr)
+# Dữ liệu mô tả biến
+mota <- data.frame(
+  `Tên biến` = c(
+    "age", "sex", "cp", "trtbps", "chol", "fbs", "restecg", "thalachh",
+    "exng", "oldpeak", "slp", "caa", "thall", "output"
+  ),
+  `Mô tả` = c(
+    "Tuổi của bệnh nhân tính theo năm",
+    "Giới tính của bệnh nhân (1 = nam, 0 = nữ)",
+    "Loại đau ngực (0= TA, 1 = ATA, 2 = NAP, 3 = ASY)",
+    "Huyết áp khi nghỉ ngơi (mm Hg)",
+    "Cholesterol huyết thanh (mg/dl)",
+    "Đường huyết lúc đói > 120 mg/dl (1 = > 120 mg/dl, 0 = <= 120 mg/dl)",
+    "Kết quả điện tâm đồ khi nghỉ ngơi (0 = bình thường, 1 = ST-T bất thường, 2 = phì đại thất trái)",
+    "Nhịp tim tối đa đạt được trong khi tập thể dục",
+    "Đau thắt ngực do tập thể dục (1 = có, 0 = không)",
+    "ST chênh xuống do tập thể dục so với khi nghỉ (mm)",
+    "Độ dốc ST đỉnh khi tập thể dục ('Xuống', 'Phẳng', 'Lên')",
+    "Số mạch máu chính (0–3) được tô màu bằng huỳnh quang",
+    "Tình trạng thalassemia (0 = bình thường, 1 = cố định, 2 = hồi phục)",
+    "Chẩn đoán bệnh tim (0 = không, 1 = có)"
+  )
+)
+kable(mota, caption = "Giải thích các biến trong dữ liệu")
+```
+
+Tạo dữ liệu để thực hiện PCA trên 5 biến định lượng *(age, trtbps, chol, thalachh, oldpeak)* và biến bổ sung là "benhtim"
+
+```{r warning=FALSE}
+heart$benhtim <- factor(heart$output,
+                        levels = c(0, 1),
+                        labels = c("Không bệnh", "Có bệnh"))
+# Chọn các biến số để thực hiện PCA
+heart_pca <- heart %>%
+  dplyr::select(age, trtbps, chol, thalachh, oldpeak, benhtim) %>%
+  na.omit()
+# Chuẩn hóa dữ liệu
+heart_scaled <- scale(heart_pca[,-6,])
+```
+
+# 3. PHÂN TÍCH THÀNH PHẦN CHÍNH (PCA)
+
+## Kiểm tra mức độ phù hợp của dữ liệu 
+```{r warning=FALSE}
+KMO(heart_scaled)
+cor_mat = cor(heart_scaled, use = 'complete.obs')
+cortest.bartlett(cor(heart_scaled), n = nrow(heart_scaled))
+```
+Theo Gason (2003), hệ số KMO lớn hơn 0.5 thì dữ liệu là phù hợp để thực hiện phân tích PCA     
+Kiểm định Bartlett's Test cho cặp giả thuyết:  
+
+H0: Ma trận hệ số tương quan của tổng thể là ma trận đơn vị  
+H1: Ma trận hệ số tương quan của tổng thể không phải là ma trận đơn vị  
+Nếu giả thuyết H0 bị bác bỏ thì dữ liệu là phù hợp để thực hiện phân tích PCA.  
+
+Kết quả kiểm định ở trên cho thấy, KMO > 0,5 và P-value của kiểm định Bartlett's Test < 0,5, như vậy dữ liệu là phù hợp để thực hiện phân tích thành phần chính.  
+
+## Thực hiện PCA
+
+```{r warning=FALSE}
+pca_res <- PCA(heart_scaled, graph = FALSE)
+summary(pca_res)
+#Xác định số trục thành phần chính được giữ lại
+fviz_screeplot(pca_res)
+```
+
+Kết quả PCA cho thấy, giá trị eigenvalue của 2 thành phần chính đầu tiên (Dim1, Dim2) lớn hơn 1. Đồng thời, phần trăm phương sai được giải thích bởi 2 thành phần chính này lớn hơn 50% (57.862%). Điều này có nghĩa là dim1 và dim2 giải thích được 57.862% biến thiên của dữ liệu ban đầu.  
+
+Với biểu đồ sceeplot, biểu đồ có hiệu ứng tạo khuỷu tay tại dim2  
+Từ đó, kết luận rằng có **2 thành phần chính** được giữ lại.  
+
+Dựa vào bảng đóng góp của các biến vào các trục thành phần chính:  
+
+```{r echo=FALSE, warning=FALSE}
+library(knitr)
+pca_var_table <- data.frame(
+  Variable = c("age", "trtbps", "chol", "thalachh", "oldpeak"),
+  Dim1_loading = c(0.763, 0.505, 0.330, -0.680, 0.632),
+  Dim1_ctr     = c(32.194, 14.126, 6.021, 25.571, 22.087),
+  Dim1_cos2    = c(0.582, 0.255, 0.109, 0.462, 0.399),
+  Dim2_loading = c(0.113, 0.439, 0.719, 0.501, -0.324),
+  Dim2_ctr     = c(1.176, 17.907, 47.926, 23.277, 9.714),
+  Dim2_cos2    = c(0.013, 0.193, 0.516, 0.251, 0.105)
+)
+kable(pca_var_table, caption = "Đóng góp của các biến trong Dim1 và Dim2")
+```
+
+Và biểu đồ mô tả đóng góp của từng biến: 
+```{r warning=FALSE}
+#PC1
+fviz_contrib(pca_res, choice = "var", axes = 1)
+#PC2
+fviz_contrib(pca_res, choice = "var", axes = 2)
+```
+
+Có thể thấy được:  
+Ở thành phần chính thứ nhất: Biến *age(tuổi)*, *thalachh(Nhịp tim tối đa đạt được trong khi tập thể dục)* và *oldpeak(ST chênh xuống do tập thể dục so với khi nghỉ)* có đóng góp lớn hơn so với ở trục PC2. 
+
+Ở thành phần chính thứ 2: Biến *trtbps(Huyết áp khi nghỉ ngơi)* và *chol(huyết thanh)* có mức đóng góp lớn hơn.
+
+Từ kết quả trên 2 thành phần chính có thể là yếu tố ảnh hưởng đến bệnh tim là:  
+
+***PC1: Yếu tố tuổi tác và nhịp tim khi vận động***
+
+***PC2: Yếu tố tuần hoàn và chuyển hóa***
+
+## Thực hiện trực quan hóa kết quả PCA 
+
+```{r warning=FALSE}
+# Hiển thị biểu đồ các biến
+fviz_pca_var(pca_res, col.var = "contrib", gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"))
+```
+
+Kết quả trực quan hóa với mức độ đóng góp của các biến vào Dim1 và Dim2 tương tự như đã giải thích ở trên. 
+
+
+## Trích xuất kết quả 
+
+```{r warning=FALSE}
+res.ind <- get_pca_ind(pca_res)
+head(res.ind$coord[,1:2])
+```
+
+### Lấy ma trận hệ số tải (factor loadings) cho 2 thành phần chính 
+```{r warning=FALSE}
+loadings_2d <- pca_res$var$coord[, 1:2]
+loadings_2d
+```
+
+```{r warning=FALSE}
+#Bổ dung biến bệnh tim 
+fviz_pca_ind(pca_res,
+             geom.ind = "point",
+             col.ind = heart_pca$benhtim,  
+             palette = c("#00AFBB", "#537D5D"),
+             addEllipses = TRUE,
+             legend.title = "Bệnh tim")
+```
+
+Khi trực quan hóa kết quả cùng với biến "benhtim":  
+
+Biểu đồ cho thấy những cá thể có biểu hiện "Không bệnh" có xu hướng phân bố tập trung hơn và lan rộng theo chiều trục dim1.
+
+Nhóm "có bệnh" có xu hướng phân bố theo chiều trên trục dim2, có 1 vài cá thể nằm xa hơn về phía dim1. Điều này cho thấy rằng những người bị bệnh tim có thể sẽ có nhiều đặc điểm đa dạng hơn. 
+
+# 4. PHÂN CỤM (Clustering)
+
+## Đánh giá xu hướng phân cụm (Hopkins statistic)
+
+```{r warning=FALSE}
+set.seed(123)
+hopkins <- get_clust_tendency(heart_scaled, n = nrow(heart_scaled) - 1, graph = FALSE)
+hopkins$hopkins_stat
+```
+
+Giá trị Hopkins = 0.7479, khá gần 1 cho thấy dữ liệu có khuynh hướng phân cụm rõ rệt, phù hợp để áp dụng K-means.
+
+## Phân cụm K-means
+### Tìm số cụm tối ưu
+
+```{r warning=FALSE}
+#Phương pháp Elbow
+fviz_nbclust(heart_scaled, kmeans, method = "wss", k.max = 10) + theme_minimal() + ggtitle("the Elbow Method")
+```
+
+```{r warning=FALSE}
+#Phương pháp silhouette 
+fviz_nbclust(heart_scaled, kmeans, method = "silhouette", k.max = 10) + theme_minimal() + ggtitle("The Silhouette Plot")
+```
+
+```{r warning=FALSE}
+#Phương pháp GAP
+gap_stat <- clusGap(heart_scaled, FUN = kmeans, nstart = 30, K.max = 10, B = 50)
+fviz_gap_stat(gap_stat) + theme_minimal() + ggtitle("fviz_gap_stat: Gap Statistic")
+```
+
+Kết quả: Các phương pháp đều cho thấy số cụm tối ưu là **2**.  
+
+
+## Áp dụng Kmeans với 2 cụm
+
+```{r warning=FALSE}
+set.seed(123)
+km_res <- kmeans(heart_scaled, centers = 2, nstart = 25)
+km_res
+```
+
+
+## Vẽ biểu đồ phân cụm
+
+```{r warning=FALSE}
+fviz_cluster(km_res, data = heart_scaled, geom = "point", ellipse.type = "convex", repel = TRUE)
+```
+
+
+Kết quả Kmeans với 2 cụm cho thấy số lượng quan sát ở Cụm 1 và 2 lần lượt là: 172 và 131. 
+
+Hệ số Within cluster sum of squares by cluster:   
+Cụm 1: 512.4914; Cụm 2: 623.1961  
+between_SS / total_SS =  24.8 % khá thấp, giữa các cụm chưa có sự tách biệt lớn.  
+
+Có thể xem trên biểu đồ: Vẫn có sự xâm lấn nhẹ giữa 2 cụm.
+
+Dựa trên các tiêu chuẩn y tế của CDC hay 1 vài nghiên cứu trước đây về bệnh tim, các tiêu chuẩn của cụm như sau:   
+**Cụm 1: Nhóm bệnh nhân trẻ tuổi có sức khỏe tim mạch tốt hơn.**
+
+- Tuổi, huyết áp, cholesterol, ST chênh thấp hơn trung bình.  
+- Nhịp tim tối đa cao hơn trung bình.
+
+
+**Cụm 2: Nhóm bệnh nhân lớn tuổi có nguy cơ tim mạch cao.**
+
+- Tuổi, huyết áp, cholesterol, ST chênh cao hơn trung bình.  
+- Nhịp tim tối đa thấp hơn trung bình.
+
+
+## Đánh giá chất lượng phân cụm   
+
+```{r warning=FALSE}
+library(fpc)
+k_stats2 <- cluster.stats(dist(heart_scaled), km_res$cluster)
+k_stats2
+```
+
+Các chỉ số Silhouette (0.239) , Dunn (1.17) khá thấp cho thấy phân cụm chưa quá lý tưởng, có sự giao thoa giữa 2 cụm. 
+
+Các chỉ số có giá trị khả quan hơn như entropy (0.684), Calinski-Harabasz index (99.2) 
+
+Điều này có thể được giải thích rằng các bệnh nhân không phải lúc nào cũng có những biểu hiện triệu chứng rõ ràng. Hơn nữa, bộ dữ liệu có thể chưa thu thập nhiều bệnh nhân để xem xét rõ hơn về đặc điểm bệnh của họ. 
+ 
+## Thống kê mô tả cụm
+
+```{r warning=FALSE}
+library(clusterSim)
+heart_pca <- heart_pca[, sapply(heart_pca, is.numeric)]
+desc2 <- cluster.Description(as.data.frame(heart_pca), as.numeric(km_res$cluster))
+desc2
+```
+### Bảng thống kê mô tả trung bình các biến của từng cụm
+
+```{r warning=FALSE}
+dimnames(desc2)[[3]] <- c("Mean", "SD", "Median", "MAD", "Other")
+dimnames(desc2)[[1]] <- c("Cluster1", "Cluster2")
+dimnames(desc2)[[2]] <- colnames(heart_pca)
+
+mean_df <- as.data.frame(desc2[, , "Mean"])
+mean_df$Cluster <- rownames(mean_df)
+mean_df
+```
+
+## Trực quan hóa kết quả phân cụm 
+
+```{r}
+# Gắn nhãn cụm vào dữ liệu ban đầu
+heart$Cluster <- km_res$cluster
+```
+
+```{r warning=FALSE}
+library(tidyr)
+library(dplyr)
+library(ggplot2)
+
+plot_df <- mean_df %>%
+  pivot_longer(cols = -Cluster , names_to = "Variable", values_to = "Mean")
+plot_df$Mean <- as.numeric(plot_df$Mean)
+ggplot(plot_df, aes(x = Cluster, y = Mean, fill = Cluster)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ Variable, scales = "free_y") +
+  labs(
+    title = "So sánh trung bình giữa các cụm theo từng biến",
+    x = "Cụm",
+    y = "Giá trị trung bình"
+  ) +
+  theme_minimal() +
+  scale_fill_manual(values = c("Cluster1" = "#E1EEBC", "Cluster2" = "#67AE6E")) +
+  theme(strip.text = element_text(face = "bold"))
+```
+
+Các kết quả thống kê mô tả và trực quan hóa đã cho thấy sự khác biệt về trung bình số tuổi cũng như các chỉ số sức khỏe của 2 nhóm bệnh nhân.
+
+# 5. KẾT LUẬN
+
+Bài làm đã sử dụng 2 phương pháp phân tích cho bộ dữ liệu về bệnh tim
+
+**Phân tích thành phần chính - PCA** Giúp giảm số chiều dữ liệu tập trung vào 2 thành phần chính đầu tiên, nhằm xác định được 2 nhóm yếu tố có thể dẫn đến nguy cơ mắc bệnh tim là ***Tuổi tác và nhịp tim khi vận động*** và yếu tố ***Tuần hoàn và chuyển hóa***
+
+**Phân cụm - Clustering** Xác định được 2 nhóm bệnh nhân có đặc điểm sức khỏe và các đặc điểm y học (về tuổi, huyết áp, cholesterol, nhịp tim tối đa, chênh lệch ST) khác nhau.
+
+- Một nhóm có các chỉ số tim mạch tốt hơn (tuổi trẻ hơn, huyết áp – cholesterol – oldpeak thấp, nhịp tim tối đa cao).    
+- Nhóm còn lại có các đặc điểm rủi ro cao hơn, phù hợp với đặc điểm của nhóm người dễ mắc bệnh tim.
+
+Kết quả này có thể sẽ hữu ích trong việc phân loại nhóm nguy cơ sức khỏe tim mạch của bệnh nhân, ngoài ra, có thể hỗ trợ tốt cho các ứng dụng y tế dự phòng hoặc tư vấn sức khỏe. 
+
+Bên cạnh đó, bài làm cũng có một vài hạn chế về dữ liệu để thực hiện trực quan được nhiều đặc điểm hơn của nhiều bệnh nhân hơn, các nghiên cứu tiếp theo có thể sẽ mở rộng hơn về nhiều đặc điểm như thói quen sinh hoạt,... và một vài đặc điểm khác. 
+ 
+
+
+
+
